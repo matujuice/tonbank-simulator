@@ -33,11 +33,18 @@ body{margin:0;background:var(--bg);overflow:hidden;padding:0 env(safe-area-inset
 .key:focus-visible,.knob:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .knob{width:calc(13.05cqw/1.4);height:calc(13.05cqw/1.4);margin:calc(-6.525cqw/1.4) 0 0 calc(-6.525cqw/1.4);border-radius:50%;background:#0f1012;box-shadow:0 0 1.1cqw .35cqw #000b,inset 0 0 0 calc(0.25cqw/1.4) #26272a;cursor:ns-resize;touch-action:none;transition:transform 45ms}
 .knob svg{width:calc(11.996cqw/1.4);height:calc(11.996cqw/1.4);margin:0 auto;border-radius:50%;overflow:hidden}
+.sw{position:absolute;left:0;right:0;bottom:calc(100% + 10px);display:flex;gap:14px;justify-content:center;font:600 13px system-ui,sans-serif}
+.sw div{display:flex;border:1px solid #55565c;border-radius:9px;overflow:hidden}
+.sw button{font:inherit;border:0;background:none;color:#c9cad0;padding:0 12px;height:42px;white-space:nowrap;cursor:pointer;touch-action:manipulation}
+.sw button[aria-pressed=true]{background:var(--accent);color:#121315}
+.sw button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
+.wrap .panel{width:min(96vw,(100dvh - 130px)*140/59.2);top:26px}
+@media (orientation:portrait) and (max-width:600px){.wrap .panel{width:min(96dvh,(100vw - 72px)*140/59.2);left:calc(50% - 27px);top:50%}}
 </style>
 </head>
 <body>
 <div class="wrap">
- <div class="panel" id="panel">
+ <div class="panel" id="panel"><div class="sw"><div role="group" aria-label="Version"><button data-nx="0">PUSH: SLOT LIST</button><button data-nx="1">PUSH: NEXT SLOT</button></div><div role="group" aria-label="Page"><button data-pg="LAYER">LAYER</button><button data-pg="CHAIN">CHAIN</button></div></div>
   <div class="abs gloss"></div>
   <div class="abs win"><canvas id="lcd" width="320" height="240" role="img" aria-label="Tonbank screen"></canvas></div>
   <div class="abs art"></div>
@@ -713,14 +720,14 @@ const PAGES={
   Rs:()=>[v.st?{l:'SLICE',s:''+cuts().length,t:n=>sl().n=clamp(Math.min(sl().n,hitsIn().length+1)+n,1,hitsIn().length+1)}:{l:'GRID',s:''+sl().n,t:n=>sl().n=clamp(sl().n+n,2,64)},
    {l:'MODE',s:SLICES[v.st],t:n=>{if(n>0!==!!v.st){v.st^=1;s.sel=0}}}],data:out,
   on:()=>{const c=cuts(),i=Math.min(s.sel,c.length-1);return[c[i][0],c[i+1]?.[0]??outLen()]},lines:()=>cuts().map(c=>c[0])},
- LAYER:{L:()=>[{l:'SMP'+(s.lay+1),s:file(lay().f),at:lay().pos,t:layers}],L2:()=>{const i=(s.lay+1)%4;return{l:'SMP'+(i+1),s:file(v.lay[i].f)}},push:()=>s.lay=(s.lay+1)%4,
+ LAYER:{L:()=>[{l:'SMP'+(s.lay+1),s:file(lay().f),at:lay().pos,t:n=>NX?layers():s.lay=clamp(s.lay+n,0,3)}],L2:()=>{if(!NX)return PUSH('LOAD');const i=(s.lay+1)%4;return{l:'SMP'+(i+1),s:file(v.lay[i].f)}},push:()=>NX?s.lay=(s.lay+1)%4:layers(),
   Rs:()=>lay().f===-1?['POS','LEV','TUNE'].map(l=>({l,s:'-',t:()=>{}})):[{l:'POS',s:sec(lay().pos),at:lay().pos,t:n=>lay().pos=clamp(lay().pos+n*step(),0,Math.max(0,LEN-80))},{l:'LEV',s:lay().vol.toFixed(1),t:n=>lay().vol=clamp(lay().vol+n*.5,-40,12)},{l:'TUNE',s:sgn(lay().tune),t:n=>lay().tune=clamp(lay().tune+n,-24,24)}],
   data:mix,on:()=>lay().f===-1?[0,0]:[lay().pos,lay().pos+layLen(lay())],lines:()=>v.lay.filter(l=>l.f!==-1).map(l=>l.pos)},
  TUNE:{L:()=>[{l:s.fn?'OCT':FOUND?'NOTE':'TUNE',s:FOUND?note(Math.floor(heard()/100+.499)):sgn(v.note-45),at:outLen(),t:n=>{if(FOUND&&v.cent===FOUND[1])v.cent=0;const m=FOUND?FOUND[0]:45;num('note',Math.max(0,m-36),Math.min(127,m+36))(n*(s.fn?12:1));if(FOUND&&v.note===m&&!v.cent)v.cent=FOUND[1]}}],L2:()=>({l:'FOUND',s:FOUND?note(FOUND[0])+(FOUND[1]?sgn(FOUND[1]):''):'NONE'}),Rs:()=>[{l:'FINE',at:outLen(),s:sgn(FOUND&&v.how===2&&v.fit?Math.round(heard()-100*Math.floor(heard()/100+.499)):v.cent,'c'),t:num('cent',-50,50)},{l:'ALGO',s:v.tape?'PTCH':'TONAL',t:n=>v.tape=+(n>0)}],
   data:()=>redo(mix().subarray(v.a,v.b),outLen(),outLen()+(v.b-v.a)*strR()/2),on:()=>[0,outLen()]},
  STRETCH:{L:()=>[{l:'BPM',s:''+bpmNow(),at:outLen(),t:n=>fitTo(clamp(bpmNow()+n,40,Math.max(300,org())),v.bars)}],L2:()=>({l:'ORIG',s:''+org()}),Rs:()=>[{l:'BARS',at:outLen(),s:bar(v.bars),t:n=>{const L=BARDIAL.concat(v.bars0).sort((a,b)=>a-b),o=n>0?L.filter(b=>b>v.bars):L.filter(b=>b<v.bars).reverse();if(o.length)fitTo(bpmNow(),o[Math.min(Math.abs(n),o.length)-1])}},{l:'ALGO',s:HOW[v.how],t:num('how',0,3)}],
   data:()=>redo(mix().subarray(v.a,v.b),outLen(),outLen()+tuneLen()/2),on:()=>[0,outLen()]},
- CHAIN:{L:()=>[{l:'SL'+(s.slot+1),s:file(v.chain[s.slot]?.f??-1),at:s.slot*cell(),t:slices}],L2:()=>{const i=(s.slot+1)%Math.min(64,v.chain.length+1);return{l:'SL'+(i+1),s:file(v.chain[i]?.f??-1)}},push:()=>s.slot=(s.slot+1)%Math.min(64,v.chain.length+1),
+ CHAIN:{L:()=>[{l:'SL'+(s.slot+1),s:file(v.chain[s.slot]?.f??-1),at:s.slot*cell(),t:n=>NX?slices():s.slot=clamp(s.slot+n,0,Math.min(63,v.chain.length))}],L2:()=>{if(!NX)return PUSH('LOAD');const i=(s.slot+1)%Math.min(64,v.chain.length+1);return{l:'SL'+(i+1),s:file(v.chain[i]?.f??-1)}},push:()=>NX?s.slot=(s.slot+1)%Math.min(64,v.chain.length+1):slices(),
   Rs:()=>{const c=v.chain[s.slot];return c?trimmer(c,FILES[c.f].a,Math.min(80,FILES[c.f].a.length>>2)):['STRT','END'].map(l=>({l,s:'-',t:()=>{}}))},
   on:()=>[s.slot*cell(),(s.slot+1)*cell()],lines:()=>[...Array(slots())].map((_,i)=>i*cell()),data:chainData,menu:['INSERT','REMOVE']},
  RECORD:{L:()=>[{l:'RLEN',s:''+RLEN[v.rlen],t:num('rlen',0,RLEN.length-1)}],R:()=>({l:'THR',s:''+v.thr,t:num('thr',0,127)}),flat:1,menu:SRC},
@@ -776,7 +783,7 @@ function wave(t){const d=data(),[a,L]=view(d.length),on=P().on(),ln=P().lines?.(
   for(const[f,e,up]of P().fades?.()||[])if(p>=f&&p<e){const k=(p-f)/(e-f),top=Y1-Math.round((Y1-WY)*(up?k:1-k));for(let y=WY;y<=Y1;y++)px(x,y,(y>=top)!==(y>=yh&&y<=yl)?1:0)}   // the volume of the fade: white is loud, black is silent
   if(ln.some(c=>c>=p&&c<q))for(let y=WY+1;y<Y1;y++)px(x,y,y&1)}
  if(s.vz>1.01){for(let x=X0+1;x<W-1;x+=3)px(x,WY-2,1);const x=X0+1+Math.round(a*WW/d.length),w=Math.max(3,Math.round(WW*L/d.length));rect(Math.min(x,W-1-w),WY-2,Math.min(x+w-1,W-2),WY-2,1)}   // zoomed: the part you see
- if(s.page==='LAYER'&&lay().f===-1||s.page==='CHAIN'&&!v.chain[s.slot]){const l='TURN DATA: LOAD',w=tw(l)>>1,m=X0+((W-X0)>>1);rect(m-w-3,MID-4,m+w+3,MID+4,0);mid1(l,MID-2)}
+ if(s.page==='LAYER'&&lay().f===-1||s.page==='CHAIN'&&!v.chain[s.slot]){const l=(NX?'TURN':'PUSH')+' DATA: LOAD',w=tw(l)>>1,m=X0+((W-X0)>>1);rect(m-w-3,MID-4,m+w+3,MID+4,0);mid1(l,MID-2)}
  if(s.page==='LOOP'&&v.unit){const o=pts()[0],w=stp()*WW/L;for(let k=0;o+k*stp()<d.length;k++){const b=k%4===0;if(!b&&w<4||w<1)continue;const x=at(o+k*stp());if(x>X0&&x<W-1)for(let y=Y1-(b?4:2);y<Y1;y++)px(x,y,buf[y*W+x]?0:1)}}   // the steps, beats taller
  if(s.play){const p=head(t);if(p!=null&&p>=a&&p<a+L){const x=at(p);for(let y=WY+1;y<Y1;y++)px(x,y,buf[y*W+x]?0:1)}}}
 function recorder(t){tall('RECORDER',X0+1,0,1,1);const q=RLEN[v.rlen]*15/DT.bpm;text(X0+1,14,v.rlen===RLEN.length-1?'TIME: MAX':(q<60?q.toFixed(1)+'s':Math.floor(q/60)+':'+p2(q%60))+' AT '+DT.bpm);const m0=X0+54,m1=W-1,w=m1-m0-3;text(m0,1,'SRC: '+['L+R','L','R'][v.src]);rbox(m0,8,m1,17,null,1);
@@ -886,6 +893,7 @@ function renKey(u,k,n){const r=u.ren;if(u.pop){u.pop=null;if(k==='back')return}
   const s=r.s===r.from?r.s:r.s.trim();if(!s)return u.say('NAME EMPTY');if(r.done(s)!==false)u.ren=null}}
 
 /* ---------- HOME: devices, hot-plug, boot ---------- */
+let NX=true;   // the version on trial
 const HOME={sel:0,cur:null,pop:null,_popT:0,booting:true,t0:0,after:null,devs:[
  {n:'DIGITAKT',make:()=>new DTUI(),present:()=>DT.present,ui:null,busy:false,held:false},
  {n:'SHRUTHI-1',make:()=>new ShruthiUI(),ui:null,busy:false},
@@ -1009,6 +1017,18 @@ addEventListener('keyup',e=>{const k=e.key.toLowerCase(),a=KB[k];if(!a)return;co
  if(a==='edit'&&s==='ren'){key('editUp');return}if(s==='done'||s===undefined)return;if(s!=='tap')clearTimeout(s);key(a)});
 for(const e of['pointerdown','pointerup','keydown','touchend','click'])addEventListener(e,()=>SND.wake(),true);
 boot();
+/* the try-out: straight to LAYER or CHAIN with one sample loaded, and the switch between the two versions */
+let PG='LAYER';
+const mark=()=>document.querySelectorAll('.sw button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pg?b.dataset.pg===PG:+b.dataset.nx===+NX));
+function openPage(p){PG=p;const c=HOME.cur=HOMEDEV('DIGITAKT').ui,E=()=>ED.peek();
+ c.edt=c.prompt=c.menu=c.pop=null;SND.stop();const was=NX;NX=false;c.page='LIB';c._open(['Loops'],'Break 92');
+ c.edtOpen(p);if(p==='CHAIN')key('turn',1);
+ key('click');key('yes');while(E().s.lib.path.length)key('back');
+ for(const n of['Drums','Kicks','Dusty 1']){key('turn',E().libList().findIndex(r=>r[0]===n)-E().s.lib.i);key('yes')}
+ if(p==='CHAIN')key('turn',-1);NX=was;mark()}
+document.querySelectorAll('.sw button').forEach(b=>{for(const e of['pointerdown','keydown'])b.addEventListener(e,x=>x.stopPropagation());b.addEventListener('click',()=>{if(b.dataset.pg)openPage(b.dataset.pg);else{NX=b.dataset.nx==='1';const s=HOME.cur&&HOME.cur.edt&&ED.peek().s;if(s)s.list=s.lib=null;mark()}})});
+HOME.t0=now()-BOOT_T;mark();
+const ready=setInterval(()=>{if(HOME.booting||!HOMEDEV('DIGITAKT')?.ui?.rows)return;clearInterval(ready);openPage('LAYER')},50);
 </script>
 </body>
 </html>

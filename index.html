@@ -610,11 +610,15 @@ function audio(f){if(f.a)return f.a;const n=Math.max(40,Math.round(f.sec*SR)),rn
  if(m){f.note=f.note||[NOTES.indexOf(m[1]+m[2])+12*(+m[3]+1),Math.round(rnd()*60-30)];const fr=440*2**((f.note[0]-69+f.note[1]/100)/12);return f.a=Float32Array.from({length:n},(_,i)=>{const t=i/SR;return .9*Math.exp(-t*2.6*Math.min(1,1/f.sec))*(.7*Math.sin(2*Math.PI*fr*t)+.3*Math.sin(4*Math.PI*fr*t))})}
  if(f.sec>=3){f.bpm=f.bpm||+(/\b(\d{2,3})\b/.exec(f.n)||[0,120])[1];if(f.bpm<40||f.bpm>300)f.bpm=120;return f.a=beat(n,f.bpm,rnd)}
  const a=BLANK(n);hit(a,0,/snare|clap|rim/.test(low)?1:/hat|ride|shaker|crash/.test(low)?2:0,.7+.25*rnd(),rnd);return f.a=a}
-/* where sounds start, strongest first */
-function onsets(a){const w=80,e=[];for(let i=0;i<a.length;i+=w){let m=0;for(let j=i;j<Math.min(a.length,i+w);j++)m=Math.max(m,Math.abs(a[j]));e.push(m)}
- const o=[];for(let i=1,last=0;i<e.length;i++){const p=Math.max(e[i-1],e[i-2]||0,e[i-3]||0);if(e[i]>.08&&e[i]>1.5*p&&i-last>4){let j=i*w;while(j<a.length&&Math.abs(a[j])<e[i]*.2)j++;o.push([j,e[i]-p]);last=i}}return[0,...o.sort((x,y)=>y[1]-x[1]).slice(0,63).map(x=>x[0])]}
+/* where sounds start, strongest first after the 0; heard in the whole sound and in its highs alone: a hi-hat over a bass line hardly moves the level */
+function onsets(x,most=63,jump=1.5){const w=40,found=new Map();if(x.length<2*w)return[0];
+ for(const hi of[0,1]){const y=hi?x.map((q,i)=>i?q-x[i-1]:0):x,e=[];for(let i=0;i<y.length;i+=w){let m=0;for(let j=i;j<Math.min(y.length,i+w);j++)m=Math.max(m,Math.abs(y[j]));e.push(m)}
+  const top=Math.max(...e);if(top<1e-3)continue;
+  for(let i=0,last=-9;i<e.length;i++){let p=0;for(let k=2;k<8;k++)p=Math.max(p,e[Math.max(0,i-k)]);
+   if(e[i]>.08*top&&e[i]>jump*p&&i-last>8&&i>2){const a=(i-1)*w,u=p+(e[i]-p)*.2;let j=a;while(Math.abs(y[j])<u)j++;found.set(j,Math.max(found.get(j)||0,(Math.max(e[i],e[i+1]||0)-p)/top));last=i}}}
+ const o=[];for(const[p]of[...found].sort((a,b)=>b[1]-a[1])){if(p>SR/50&&o.every(q=>Math.abs(p-q)>SR/25))o.push(p);if(o.length===most)break}return[0,...o]}
 /* a loop has 1, 2, 4... bars; a song that fits none of them keeps its own number */
-const barsIn=x=>{const b=near(BARS,x);return x<1||Math.abs(b/x-1)<.15?b:Math.round(x)};
+const barsIn=x=>{const b=near(BARS,x);return Math.abs(b/x-1)<.1?b:x<16?Math.max(.25,Math.round(4*x)/4):Math.round(x)};
 const near=(L,x)=>L.reduce((a,b)=>Math.abs(Math.log(b/x))<Math.abs(Math.log(a/x))?b:a);
 let host=null,smp=null,A=BLANK(400),LEN=400,FOUND=null,REC={rlen:4,thr:14,src:0},s,v,was,FILES=[],memo={};
 const state=page=>({page,sel:0,r:0,pt:0,zoom:1,vz:1,vp:0,menu:null,list:null,lib:null,prompt:null,pop:null,popT:0,play:null,fn:false,used:false,slot:0,lay:1,rec:null,lvl:.3,now:s?s.now:0,seen:{},roll:null,fnT:0});
@@ -626,7 +630,7 @@ function load(f,page){smp=f;A=audio(f);LEN=A.length;FOUND=f.note||null;memo={};c
 const reg=f=>{let i=FILES.indexOf(f);if(i<0)i=FILES.push(f)-1;audio(f);return i};
 const file=i=>i===-2?glyphs(smp.n):i<0?'EMPTY':glyphs(FILES[i].n);
 /* ---- the sound, page by page: layers, trim, tune, stretch, loop fade ---- */
-const least=()=>Math.max(2,Math.min(80,LEN>>3)),lay=()=>v.lay[s.lay],layLen=l=>l.f===-2?LEN:l.f<0?0:Math.round(FILES[l.f].a.length/2**(l.tune/12));
+const least=()=>Math.max(2,Math.min(80,LEN>>3)),lay=()=>v.lay[s.lay],layLen=l=>l.f===-1?0:Math.round((l.f===-2?LEN:FILES[l.f].a.length)/2**(l.tune/12));
 /* a layer that lasts longer makes the sound longer; too loud together: all of it is turned down, never cut off at the top */
 const reach=()=>Math.max(LEN,...v.lay.map(l=>l.f===-1?0:l.pos+layLen(l))),full=()=>Math.min(Math.max(MAXLEN,LEN),reach());
 function mix(){const k=JSON.stringify(v.lay);if(memo.mk===k)return memo.m;let a=A,N=full();const L0=v.lay[0];memo.down=0;
@@ -638,25 +642,45 @@ const semis=()=>v.note-(FOUND?FOUND[0]:45)+(v.cent-(FOUND?FOUND[1]:0))/100,tuneR
 /* STRETCH: once BPM or BARS is set, the sound lasts exactly that many bars, whatever TUNE did */
 const fitTo=(bpm,bars)=>{v.bpm=bpm;v.bars=bars;v.fit=+(bpm!==org()||bars!==v.bars0)},bpmNow=()=>v.fit?v.bpm:org();
 const tuneLen=()=>Math.max(8,Math.round((v.b-v.a)*tuneR())),outLen=()=>Math.max(8,Math.round((v.b-v.a)*K()));
-function redo(src,n,n0=n){const a=BLANK(Math.round(n0)),k=src.length/n;for(let i=0;i<n;i++)a[i]=src[Math.min(src.length-1,Math.floor(i*k))];return a}
+function redo(src,n,n0=n){const a=BLANK(Math.round(n0)),k=src.length/n;for(let i=0;i<n;i++){const p=i*k,j=p|0,y=src[Math.min(src.length-1,j)];a[i]=y+((src[j+1]??y)-y)*(p-j)}return a}
 function out(){const k=JSON.stringify([v.lay,v.a,v.b,outLen()]);if(memo.ok!==k){memo.o=redo(mix().subarray(v.a,v.b),outLen());memo.ok=k}return memo.o}
 /* the real thing, for PLAY and for the file (the picture is drawn from the quicker out()): the Tonbank uses the same four ways in edit_dsp.py */
-function longer(x,N,win,seek){   // N samples long at the same pitch: overlapped pieces, each taken where it fits the one before best
- const h=win>>1,o=BLANK(N+win),k=x.length/N;let prev=0;
- for(let w=0;w<N;w+=h){let p=Math.round(w*k);if(seek&&w){const want=prev+h;let best=-1e9,bp=p;for(let q=Math.max(0,p-seek);q<=Math.min(x.length-1,p+seek);q+=2){let c=0,e=1e-6;for(let i=0;i<h;i+=4){const y=x[q+i]||0;c+=y*(x[want+i]||0);e+=y*y}c/=Math.sqrt(e);if(c>best){best=c;bp=q}}p=bp}
-  for(let i=0;i<win;i++){const g=w||i>=h?.5-.5*Math.cos(2*Math.PI*(i+.5)/win):1;o[w+i]+=(x[p+i]||0)*g}prev=p}
- return o.slice(0,N)}
-function beats(x,N){const k=N/x.length,c=[...new Set(onsets(x))].sort((a,b)=>a-b),o=BLANK(N);c.forEach((p,i)=>{const e=c[i+1]??x.length,a=Math.round(p*k),room=Math.round(e*k)-a,n=Math.min(e-p,room),f=Math.min(40,n>>1);for(let j=0;j<n;j++)o[a+j]=x[p+j]*Math.min(1,(n-j)/f)});return o}   // every hit at its own speed, moved to its new place
+/* in place, n = 2^k complex numbers */
+function fft(a,b){const n=a.length;for(let i=1,j=0;i<n;i++){let q=n>>1;for(;j&q;q>>=1)j^=q;j^=q;if(i<j){[a[i],a[j]]=[a[j],a[i]];[b[i],b[j]]=[b[j],b[i]]}}
+ for(let l=2;l<=n;l*=2){const h=l/2,f=-2*Math.PI/l;for(let k=0;k<h;k++){const c=Math.cos(f*k),s=Math.sin(f*k);for(let i=k;i<n;i+=l){const j=i+h,x=a[j]*c-b[j]*s,y=a[j]*s+b[j]*c;a[j]=a[i]-x;b[j]=b[i]-y;a[i]+=x;b[i]+=y}}}}
+const W1=Float64Array.from({length:1024},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/1024));
+function spread(x,n){   // TONAL: a phase vocoder, neighbouring bins keep together; the start comes out as it is: that is the attack
+ const z=1024,m=x.length,h=z/4,get=i=>x[i<m?i:2*m-1-i]||0,head=Math.min(z/2,m,n),o=new Float64Array(n+2*z),spec=p=>{const a=new Float64Array(z),b=new Float64Array(z);for(let i=0;i<z;i++)a[i]=get(p+i)*W1[i];fft(a,b);return[a,b]};let la,lb;
+ for(let at=0;at<n+z/2;at+=h){const p=Math.round(Math.min(at<head?at:head+(at-head)*(m-head)/Math.max(1,n-head),m))-z/2,[a,b]=spec(p);
+  if(la){const[c,d]=spec(p-h),A=new Float64Array(z),B=new Float64Array(z);
+   for(let k=0;k<=z/2;k++){const g=la[k]-(k?la[k-1]:0)-(k<z/2?la[k+1]:0),q=lb[k]-(k?lb[k-1]:0)-(k<z/2?lb[k+1]:0),r=g*c[k]+q*d[k],s=q*c[k]-g*d[k],Y=r*a[k]-s*b[k],Z=r*b[k]+s*a[k],M=Math.hypot(Y,Z),R=Math.hypot(a[k],b[k]);
+    if(M>1e-12){A[k]=Y/M*R;B[k]=Z/M*R}else{A[k]=a[k];B[k]=b[k]}}
+   B[0]=B[z/2]=0;for(let k=1;k<z/2;k++){A[z-k]=A[k];B[z-k]=-B[k]}la=A;lb=B}else{la=a;lb=b}
+  const u=la.slice(),w=lb.map(q=>-q);fft(u,w);for(let i=0;i<z;i++)o[at+i]+=u[i]/z*W1[i]}
+ return Float32Array.from(o.subarray(z/2,z/2+n),q=>q/1.5)}
+function tame(x){   // moments over full scale come down for some 10 ms, the rest keeps its level
+ const w=20,g=[];for(let i=0;i<x.length;i+=w){let m=1;for(let j=i;j<Math.min(x.length,i+w);j++)m=Math.max(m,Math.abs(x[j]));g.push(1/m)}if(g.every(q=>q===1))return x;
+ const low=i=>{let m=1;for(let j=i-3;j<i+3;j++)m=Math.min(m,g[j]??1);return m},k=i=>(low(i-1)+low(i)+low(i+1))/3;return x.map((q,i)=>{const b=Math.floor(i/w),a=k(b);return q*(a+(k(b+1)-a)*(i%w)/w)})}
+function grain(x,n,win){   // WERP: overlapped pieces that are not lined up
+ const h=win>>1,o=BLANK(n+3*h);if(x.length<h||n<h)return redo(x,n);
+ for(let at=0;at<n+h;at+=h){const p=Math.min(Math.round(at*x.length/n),x.length)-h;for(let i=0;i<2*h;i++)o[at+i]+=(x[p+i]||0)*(.5-.5*Math.cos(Math.PI*(i+.5)/h))}return o.slice(h,h+n)}
+function retime(x,n,ring){   // every hit moves to its new place and keeps its attack; what rings after it gets longer or shorter (TONAL), or is cut or followed by silence (BEAT)
+ const m=x.length,k=n/m,f=SR/250,c=[],o=BLANK(n);for(const p of onsets(x,1e9,ring?2:1.5).sort((a,b)=>a-b))if(!c.length||(p-c.at(-1))*Math.min(1,k)>SR/25&&p<m)c.push(p);ring=ring||c.length===1;
+ c.forEach((p,i)=>{const e=c[i+1]??m,a=Math.round(p*k),b=e===m?n:Math.round(e*k),r=Math.min(f,p,a),l=b-a+r,s=x.subarray(p-r,e===m||l===e-p+r?e:e-f);   // else the next hit's first moments would ring in this one
+  let y;
+  if(ring&&Math.min(l,s.length)>=Math.floor(SR/12))y=spread(s,l);else{y=BLANK(l);const j=Math.min(l,s.length),q=Math.min(f,j);y.set(s.subarray(0,j));if(l!==s.length)for(let i=0;i<q;i++)y[j-q+i]*=1-i/Math.max(1,q-1)}
+  for(let i=0;i<r;i++){const u=i/r;o[a-r+i]=o[a-r+i]*(1-u)+y[i]*u}o.set(y.subarray(r),a)});return o}
 function real(){const p=2**(semis()/12),N=outLen();if(!v.fit&&(v.tape||p===1))return out();const k=JSON.stringify([v.lay,v.a,v.b,N,v.note,v.cent,v.tape,v.fit&&v.how]);if(memo.rk===k)return memo.r;
- const src=mix().subarray(v.a,v.b),W=SR/20,n=tuneLen();let x=v.tape?redo(src,n):redo(p===1?src:longer(src,Math.max(8,Math.round(src.length*p)),W,W>>1),src.length);
- if(v.fit)x=v.how===2?redo(x,N):v.how===1?beats(x,N):v.how===3?longer(x,N,SR/25,0):longer(x,N,W,W>>1);memo.rk=k;return memo.r=x}
+ const src=mix().subarray(v.a,v.b),n=tuneLen();let x=v.tape?redo(src,n):redo(p===1?src:retime(src,Math.max(8,Math.round(src.length*p)),1),src.length);
+ if(v.fit)x=v.how===2?redo(x,N):v.how===3?grain(x,N,SR/25):retime(x,N,v.how===0);memo.rk=k;return memo.r=tame(x)}
 const at=p=>(p-v.a)*outLen()/(v.b-v.a),back=q=>v.a+q*(v.b-v.a)/outLen();   // a place in the sample <-> the same place in the sound that comes out
-const cross=(a,p,from,n)=>{for(let d=0;d<400;d++)for(const q of[p-d,p+d])if(q>0&&q<a.length&&(!n||(q-from)*n>0)&&(a[q-1]>=0)!==(a[q]>=0))return q;return p};
+const cross=(a,p,from,n)=>{for(let d=0;d<400;d++)for(const q of[p-d,p+d])if(q>0&&q<a.length&&(!n||(q-from)*n>0)&&side(a,q-1)!==side(a,q))return q;return p};
+const side=(a,i)=>a[i]===0&&(a[i-1]===0||a[i+1]===0)?0:a[i]>=0?1:-1;   // silence ends or starts: a clean cut too
 const step=()=>Math.max(1,Math.floor(data().length/s.zoom/WW));
 // one dot at a time; SNAP: on to the next zero crossing (so the cut does not click), never stuck
 function move(a,p,n,lo,hi){p=Math.round(p);let q=clamp(p+n*Math.max(1,Math.min(step(),Math.floor(a.length/WW))),lo,hi);if(v.snap&&s.page==='TRIM'&&q>lo&&q<hi)q=clamp(cross(a,q,p,n),lo,hi);return q}
 const num=(k,lo,hi,st=1)=>n=>v[k]=clamp(+(v[k]+n*st).toFixed(2),lo,hi);
-const trimmer=(o,a,m)=>[{l:'STRT',s:sec(o.a),at:o.a,t:n=>o.a=move(a,o.a,n,0,o.b-m)},{l:'END',s:sec(o.b),at:o.b,t:n=>o.b=move(a,o.b,n,o.a+m,a.length)}];
+const trimmer=(o,a,m)=>[['STRT','a',0,o.b-m],['END','b',o.a+m,a.length]].map(([l,k,lo,hi])=>({l,s:sec(o[k]),at:o[k],lo,hi,t:n=>o[k]=move(a,o[k],n,lo,hi),go:(q,n)=>o[k]=v.snap&&s.page==='TRIM'&&q>lo&&q<hi?clamp(cross(a,q,o[k],n),lo,hi):q}));
 const snap=()=>{v.snap^=1;if(v.snap){const m=mix(),a=v.a&&cross(m,v.a),b=v.b<m.length?cross(m,v.b):v.b;if(b-a>=2*least()){v.a=a;v.b=b}}},PUSH=(s,lit)=>({l:'PUSH',s,lit});   // what a push changes, as it is now, or what it does; lit = SNAP is on
 /* every kind of slicing keeps its own amount and its own moved cuts, so going back finds it as it was */
 const sl=()=>v.sl[v.st],hitsIn=()=>hits().slice(1).filter(h=>h>v.a+40&&h<v.b-40);
@@ -671,9 +695,9 @@ const setPts=(...q)=>{const p=pts();['ls','ll','le'].forEach((k,i)=>{if(Math.rou
 const fadeMax=()=>{const[,l,e]=pts();return Math.min(e-l,l)},fadeLen=()=>v.kind===2?0:Math.min(Math.round(v.fade*SR/1000),fadeMax()),dtn=(n,of)=>(120*n/of).toFixed(2);
 const stp=(b=v.lbpm)=>15/b*SR,when=(p,org)=>v.unit?p===outLen()&&Math.abs((p-org)/stp()-Math.round((p-org)/stp()))<.25?Math.round((p-org)/stp())+'st':+((p-org)/stp()).toFixed((p-org)/stp()<99.9?1:0)+'st':sec(p);
 /* positions in seconds, or in steps (1/16) of a tempo you pick; LOOP and END count from the start */
-function along(p,n,lo,hi,org){if(!v.unit)return move(out(),p,n,lo,hi);n*=4**Math.max(0,Math.floor(Math.log(step()/stp())/Math.log(4)+.01));   // 1, 4, 16 or 64 steps a click
- const q=(p-org)/stp(),a=Math.ceil((lo-org)/stp()-.01),b=Math.floor((hi-org)/stp()+.25);   // a sample a hair short of its last step still has that step
- if(b<a)return p;const r=clamp(Math.round(org+clamp((n>0?Math.floor(q+.01):Math.ceil(q-.01))+n,a,b)*stp()),lo,hi);return(r-p)*n<0?p:r}
+function along(p,n,lo,hi,org,k=0){if(!v.unit)return move(out(),p,n,lo,hi);const st=stp()*(k||1);n*=k?1:4**Math.max(0,Math.floor(Math.log(step()/st)/Math.log(4)+.01));   // 1, 4, 16 or 64 steps a click
+ const q=(p-org)/st,a=Math.ceil((lo-org)/st-.01/(k||1)),b=Math.floor((hi-org)/st+.25/(k||1));   // a sample a hair short of its last step still has that step
+ if(b<a)return p;const r=clamp(Math.round(org+clamp((n>0?Math.floor(q+.01/(k||1)):Math.ceil(q-.01/(k||1)))+n,a,b)*st),lo,hi);return(r-p)*n<0?p:r}
 /* a new tempo keeps the loop as many steps long as it was */
 function toSteps(old){const[S,L,E]=pts(),N=outLen(),most=Math.floor((N-S)/stp()+.25),now=()=>''+[pts(),outLen()];if(s.sk?.at!==now()){const l=Math.round((L-S)/stp(old));s.sk={l,e:Math.max(l+1,Math.round((E-S)/stp(old)))}}
  if(most>=1){const e=Math.min(s.sk.e,most),to=k=>Math.min(N,Math.round(S+k*stp()));setPts(S,to(Math.min(s.sk.l,e-1)),to(e))}s.sk.at=now()}
@@ -693,10 +717,10 @@ function written(){if(s.page==='CHAIN')return{a:chainData(),ch:Math.max(1,...v.c
  if(loopSet()&&s.page!=='SLICE'&&!cutting()){const[S,l,E]=pts(),D=E-S,x=l-S,k=Math.min(11999,Math.round(12000*x/(v.kind===2?2*D-x:D))),L=Math.min(E-1,S+Math.round(v.kind===2?2*D*k/(12000+k):k*D/12000)),f=Math.min(fadeLen(),L);   // on a spot that LOOP 0.00-120.00 can name, or the fade would not meet
   for(let i=0;i<f;i++){const k=i/f;a[E-f+i]=a[E-f+i]*(1-k)+real()[L-f+i]*k}
   if(v.kind===2){const b=BLANK(2*E-L);b.set(a.subarray(0,E));for(let i=0;i<E-L;i++)b[E+i]=a[E-1-i];a=b;loop={S,L,E:b.length,kind:0}}else loop={S,L,E,kind:v.kind}}
- if(cutting()){const c=cuts().map(x=>x[0]),w=Math.max(...c.map((p,i)=>(c[i+1]??outLen())-p)),b=BLANK(w*DTGRID.find(n=>n>=c.length));c.forEach((p,i)=>b.set(a.subarray(p,c[i+1]??outLen()),i*w));a=b;loop=null;grid=DTGRID.find(n=>n>=c.length)}
+ if(cutting()){const c=cuts().map(x=>x[0]),w=Math.max(...c.map((p,i)=>(c[i+1]??outLen())-p)),b=BLANK(w*DTGRID.find(n=>n>=c.length));c.forEach((p,i)=>{const n=(c[i+1]??outLen())-p,f=n<w?Math.min(16,n):0;b.set(a.subarray(p,p+n),i*w);for(let j=0;j<f;j++)b[i*w+n-f+j]*=1-j/Math.max(1,f-1)});a=b;loop=null;grid=DTGRID.find(n=>n>=c.length)}
  if(loop){const{S,L,E,kind}=loop;a=a.slice(S,E);loop={S:0,L:L-S,E:E-S,kind}}
  const o={a,ch:smp.ch};if(loop)o.loop=loop;else if(!grid&&s.page!=='SLICE'&&!v.a&&v.b===full())grid=smp.grid;if(grid)o.grid=grid;   // tuned or layered slices stay slices
- if(FOUND){const n=clamp(Math.round(heard()),0,12700);o.note=[Math.round(n/100),n-100*Math.round(n/100)]}if(!grid&&(smp.bpm||v.fit))o.bpm=clamp(Math.round(tempo()),40,300);return o}
+ if(FOUND&&!(v.fit&&v.how===3)){const n=clamp(Math.round(heard()),0,12700);o.note=[Math.round(n/100),n-100*Math.round(n/100)]}if(!grid&&(smp.bpm||v.fit))o.bpm=clamp(Math.round(tempo()),40,300);return o}
 /* the note that comes out, in cents: RPTCH stretch changes it too */
 const heard=()=>clamp(v.note*100+v.cent-(v.how===2?1200*Math.log2(strR()):0),0,12700);
 const tempo=()=>v.fit?v.bpm:v.bpm0*tape();
@@ -704,19 +728,20 @@ const tempo=()=>v.fit?v.bpm:v.bpm0*tape();
    R = the right knob, Rs = its settings when push goes to the next one; step = [what is on now, lit, do] when its push steps through a choice. */
 const PAGES={
  TRIM:{L:()=>trimmer(v,mix(),2*least()).slice(0,1),R:()=>trimmer(v,mix(),2*least())[1],step:()=>['SNAP',v.snap,snap],on:()=>[v.a,v.b],data:mix},
- LOOP:{L:()=>{const[S,L,E,m]=pts();return s.fn?[{l:'SLIDE',s:when(L,S),at:L,t:n=>{const q=along(L,n,Math.max(S,S+2*pts()[3]-(E-L)),outLen()-(E-L),S);setPts(S,q,q+E-L)}}]:[{l:'STRT',s:when(S,0),at:S,t:n=>setPts(along(S,n,0,Math.min(L,E-2*m),0),L,E)},{l:'LOOP',s:when(L,S),at:L,t:n=>setPts(S,along(L,n,S,E-m,S),E)},{l:'END',s:when(E,S),at:E,t:n=>setPts(S,L,along(E,n,Math.max(S+2*m,L+m),outLen(),S))}]},
+ LOOP:{L:()=>{const[S,L,E,m]=pts();const one=(l,p,org,lo,hi,go)=>({l,s:when(p,org),at:p,lo,hi,go,t:(n,k)=>go(along(p,n,lo,hi,org,k))});
+   return s.fn?[one('SLIDE',L,S,Math.max(S,S+2*m-(E-L)),outLen()-(E-L),q=>setPts(S,q,q+E-L))]:[one('STRT',S,0,0,Math.min(L,E-2*m),q=>setPts(q,L,E)),one('LOOP',L,S,S,E-m,q=>setPts(S,q,E)),one('END',E,S,Math.max(S+2*m,L+m),outLen(),q=>setPts(S,L,q))]},
   Rs:()=>[{l:'XFADE',s:v.kind===2?'-':fadeLen()?Math.round(fadeLen()/SR*1000)+'ms':'OFF',t:n=>v.kind===2?0:n>0&&fadeMax()<SR/200?say('NO ROOM TO FADE','MOVE LOOP FIRST'):(v.fade=clamp(Math.min(v.fade,Math.ceil(fadeMax()/SR*200)*5)+n*5,0,Math.min(500,Math.ceil(fadeMax()/SR*200)*5)))},{l:'DIR',s:LOOPS[v.kind],t:n=>v.kind=clamp(v.kind+n,0,2)},
    {l:'SYNC',s:v.unit?'ON':'OFF',t:n=>{const u=+(n>0),now=()=>[v.ls,v.ll,v.le];if(u&&!v.unit){const old=now();v.unit=1;toSteps(v.lbpm);s.un=[old,now()]}else if(!u&&v.unit&&s.un&&''+s.un[1]===''+now())[v.ls,v.ll,v.le]=s.un[0];v.unit=u}},...(v.unit?[{l:'BPM',s:''+v.lbpm,t:n=>{const b=v.lbpm;v.lbpm=clamp(b+n,40,300);toSteps(b)}}]:[])],
   on:()=>pts().slice(1,3),data:out,fades:()=>{const f=fadeLen(),[,l,e]=pts();return f?[[l-f,l,1],[e-f,e,0]]:[]},
   lines:()=>pts().slice(0,3).map((p,i)=>p-(i>1))},
- SLICE:{L:()=>{const c=cuts(),mv=sl().mv,g=cutGap(c);return c.map(([p,key],i)=>({l:'SL'+(i+1),s:sec(p),at:p,t:n=>{const lo=i?c[i-1][0]+g:0,hi=(c[i+1]?.[0]??outLen())-g;if(hi<lo)return;const q=move(out(),p,n,lo,hi),own=v.st?key==='0'?0:at(+key.slice(1)):+key.split(':')[1]*outLen()/sl().n;if(q===Math.round(own))delete mv[key];else if(q!==p)mv[key]=back(q)}}))},
-  R:()=>v.st?{l:'SLICE',s:''+cuts().length,t:n=>{const on=cuts()[Math.min(s.sel,cuts().length-1)][1],most=hitsIn().length+1;sl().n=clamp(Math.min(sl().n,most)+n,Math.min(2,most),most);const i=cuts().findIndex(c=>c[1]===on);if(i>=0)s.sel=i}}:{l:'GRID',s:''+sl().n,t:n=>sl().n=clamp(sl().n+n,2,64)},
+ SLICE:{L:()=>{const c=cuts(),mv=sl().mv,g=cutGap(c);return c.map(([p,key],i)=>{const lo=i?c[i-1][0]+g:0,hi=(c[i+1]?.[0]??outLen())-g,go=q=>{const own=v.st?key==='0'?0:at(+key.slice(1)):+key.split(':')[1]*outLen()/sl().n;if(q===Math.round(own))delete mv[key];else if(q!==p)mv[key]=back(q)};return{l:'SL'+(i+1),s:sec(p),at:p,lo,hi,go,t:n=>{if(hi>=lo)go(move(out(),p,n,lo,hi))}}})},
+  R:()=>v.st?{l:'SLICE',s:''+cuts().length,t:n=>{const on=cuts()[Math.min(s.sel,cuts().length-1)][1],most=hitsIn().length+1,least=Math.min(2,most),way=Math.sign(n),aim=clamp(cuts().length+n,least,most);sl().n=clamp(Math.min(sl().n,most)+n,least,most);while((aim-cuts().length)*way>0&&sl().n+way>=least&&sl().n+way<=most)sl().n+=way;const i=cuts().findIndex(c=>c[1]===on);if(i>=0)s.sel=i}}:{l:'GRID',s:''+sl().n,t:n=>sl().n=clamp(sl().n+n,2,64)},
   step:()=>[SLICES[v.st],0,()=>{v.st^=1;s.sel=0}],data:out,
   on:()=>{const c=cuts(),i=Math.min(s.sel,c.length-1);return[c[i][0],c[i+1]?.[0]??outLen()]},lines:()=>cuts().map(c=>c[0])},
  LAYER:{L:()=>[{l:'SMP'+(s.lay+1),s:file(lay().f),at:lay().pos,t:n=>s.lay=clamp(s.lay+n,0,3)}],L2:()=>PUSH('LOAD'),push:()=>layers(),
-  Rs:()=>lay().f===-1?['STRT','LEV','TUNE'].map(l=>({l,s:'-',t:()=>{}})):[{l:'STRT',s:sec(lay().pos),at:lay().pos,t:n=>lay().pos=clamp(lay().pos+n*step(),0,Math.max(0,LEN-80))},{l:'LEV',s:lay().vol.toFixed(1),t:n=>lay().vol=clamp(lay().vol+n*.5,-40,12)},{l:'TUNE',s:sgn(lay().tune),t:n=>lay().tune=clamp(lay().tune+octs(n),-24,24)}],
+  Rs:()=>lay().f===-1?['STRT','LEV','TUNE'].map(l=>({l,s:'-',t:()=>{}})):[{l:'STRT',s:sec(lay().pos),at:lay().pos,lo:0,hi:Math.max(0,LEN-80),go:q=>lay().pos=q,t:n=>lay().pos=clamp(lay().pos+n*step(),0,Math.max(0,LEN-80))},{l:'LEV',s:lay().vol.toFixed(1),t:n=>lay().vol=clamp(lay().vol+n*.5,-40,12)},{l:'TUNE',s:sgn(lay().tune),t:n=>lay().tune=clamp(lay().tune+n,-24,24)}],
   data:mix,on:()=>lay().f===-1?[0,0]:[lay().pos,lay().pos+layLen(lay())],lines:()=>v.lay.filter(l=>l.f!==-1).map(l=>l.pos)},
- TUNE:{L:()=>[{l:FOUND?'NOTE':'TUNE',s:FOUND?note(Math.floor(heard()/100+.499)):sgn(v.note-45),at:outLen(),t:n=>{if(FOUND&&v.cent===FOUND[1])v.cent=0;const m=FOUND?FOUND[0]:45;num('note',Math.max(0,m-36),Math.min(127,m+36))(octs(n));if(FOUND&&v.note===m&&!v.cent)v.cent=FOUND[1]}}],L2:()=>({l:'FOUND',s:FOUND?note(FOUND[0])+(FOUND[1]?sgn(FOUND[1]):''):'NONE'}),R:()=>({l:'FINE',at:outLen(),s:sgn(FOUND&&v.how===2&&v.fit?Math.round(heard()-100*Math.floor(heard()/100+.499)):v.cent,'c'),t:num('cent',-50,50)}),step:()=>[v.tape?'RPTCH':'TONAL',0,()=>v.tape^=1],
+ TUNE:{L:()=>[{l:FOUND?'NOTE':'TUNE',s:FOUND?note(Math.floor(heard()/100+.499)):sgn(v.note-45),at:outLen(),t:n=>{if(FOUND&&v.cent===FOUND[1])v.cent=0;const m=FOUND?FOUND[0]:45;num('note',Math.max(0,m-36),Math.min(127,m+36))(n);if(FOUND&&v.note===m&&!v.cent)v.cent=FOUND[1]}}],L2:()=>({l:'FOUND',s:FOUND?note(FOUND[0])+(FOUND[1]?sgn(FOUND[1]):''):'NONE'}),R:()=>({l:'FINE',at:outLen(),s:sgn(FOUND&&v.how===2&&v.fit?Math.round(heard()-100*Math.floor(heard()/100+.499)):v.cent,'c'),t:num('cent',-50,50)}),step:()=>[v.tape?'RPTCH':'TONAL',0,()=>v.tape^=1],
   data:()=>redo(mix().subarray(v.a,v.b),outLen(),outLen()+(v.b-v.a)*strR()/2),on:()=>[0,outLen()]},
  STRETCH:{L:()=>[{l:'BPM',s:''+bpmNow(),at:outLen(),t:n=>fitTo(clamp(bpmNow()+n,40,Math.max(300,org())),v.bars)}],L2:()=>({l:'ORIG',s:''+org()}),R:()=>({l:'BARS',at:outLen(),s:bar(v.bars),t:n=>{const L=BARDIAL.concat(v.bars0).sort((a,b)=>a-b),o=n>0?L.filter(b=>b>v.bars):L.filter(b=>b<v.bars).reverse();if(o.length)fitTo(bpmNow(),o[Math.min(Math.abs(n),o.length)-1])}}),step:()=>[HOW[v.how],0,()=>v.how=(v.how+1)%4],
   data:()=>redo(mix().subarray(v.a,v.b),outLen(),outLen()+tuneLen()/2),on:()=>[0,outLen()]},
@@ -725,8 +750,17 @@ const PAGES={
   on:()=>[s.slot*cell(),(s.slot+1)*cell()],lines:()=>[...Array(slots())].map((_,i)=>i*cell()),data:chainData,menu:['INSERT','REMOVE']},
  RECORD:{L:()=>[{l:'RLEN',s:''+RLEN[v.rlen],t:num('rlen',0,RLEN.length-1)}],R:()=>({l:'THR',s:''+v.thr,t:num('thr',0,127)}),flat:1,menu:SRC},
  GENERATE:{L:()=>[{l:'PATCH',s:v.made.length?(v.t+1)+'/'+v.made.length:'0',t:n=>v.t=clamp(v.t+n,0,Math.max(0,v.made.length-1))}],L2:()=>PUSH('MAKE'),push:make,R:()=>v.gen===1?{l:'SOUND',s:GCATS[v.cat],t:num('cat',0,5)}:v.gen?{l:'AMT',s:v.wild+'%',t:num('wild',5,100,5)}:{l:'AMT',s:v.amt+'%',t:num('amt',5,100,5)},step:()=>[GEN[v.gen],0,()=>v.gen=(v.gen+1)%3],flat:1}};
-/* a pushed turn comes in tens: on a pitch each one is an octave */
-const octs=n=>n%10?n:n/10*12;
+/* a knob turned while pushed: one jump (d = 1 or -1) that fits what it sets. A place goes to the next drum hit, or the next bar with SYNC on */
+const HITS=new WeakMap(),hitsOf=a=>HITS.get(a)||(HITS.set(a,onsets(a)),HITS.get(a));
+function places(c){const l0=v.lay[0],p=s.page,h=p==='LAYER'?s.lay&&l0.f!==-1?hitsOf(l0.f===-2?A:FILES[l0.f].a).map(h=>l0.pos+h/2**(l0.tune/12)):[]:p==='CHAIN'?hitsOf(FILES[v.chain[s.slot].f].a):p==='TRIM'?hits():hits().map(at);
+ return h.length>1?[...h,...(p==='LAYER'?[]:[0,p==='TRIM'||p==='CHAIN'?c.hi:outLen()])].map(Math.round):[]}
+function jump(c,d,right){const upto=(x,u)=>(d>0?Math.floor(x/u+.001)+1:Math.ceil(x/u-.001)-1)*u-x,l=c.l;
+ if(c.go){if(v.unit&&s.page==='LOOP'){for(const k of[16,4,1]){const now=JSON.stringify(v);c.t(d,k);if(JSON.stringify(v)!==now)return}return}
+  const q=places(c).filter(q=>(q-c.at)*d>Math.max(120,step())&&q>=c.lo&&q<=c.hi).sort((a,b)=>(a-b)*d)[0];return q==null?c.t(10*d):c.go(q,d)}
+ if(l==='GRID'||l==='SLICE'){const n=v.st?cuts().length:sl().n;return c.t((d>0?DTGRID.find(x=>x>n)??64:DTGRID.findLast(x=>x<n)??2)-n)}
+ if(l==='BARS'){const L=BARDIAL.concat(v.bars0).sort((a,b)=>a-b);return fitTo(bpmNow(),d>0?L.find(b=>b>=2*v.bars)??L.at(-1):L.findLast(b=>b<=v.bars/2)??L[0])}
+ c.t(l==='LEV'?upto(lay().vol,3)*2:l==='XFADE'?upto(Math.min(v.fade,Math.ceil(fadeMax()/SR*200)*5),50)/5:l==='FINE'?upto(v.cent,10):l==='AMT'?upto(v.gen?v.wild:v.amt,25)/5:
+  l==='TUNE'||l==='NOTE'?12*d:l==='BPM'?8*d:l==='RLEN'?2*d:l==='THR'||l==='PATCH'?10*d:s.page==='CHAIN'&&!right?4*d:d)}
 const SAMPLE=['TRIM','LOOP','SLICE','LAYER','TUNE','STRETCH'];
 function chainData(){const c=cell(),a=BLANK(slots()*c);v.chain.forEach((x,i)=>x&&a.set(FILES[x.f].a.subarray(x.a,x.b),i*c));return a}
 /* every made patch stays in the list with what it came from */
@@ -834,6 +868,7 @@ function save(){const page=s.page,chain=page==='CHAIN',name=chain?host.free('CHA
   const q=over&&host.onDrive(n);if(q&&CFG.copy===2)done();else if(q&&CFG.copy&&!q.length)host.replace(n,done);else if(q)ask('+DRIVE',['UPDATE COPY TOO?',...q],()=>host.replace(n,done),done,q.length?0:1);else done()});
  const lose=chain?'':loopSet()&&(cut||page==='SLICE')?'LOOP EDIT IS LOST':(cut?Object.keys(v.sl[v.st^1].mv).length:anyMoved())?'MOVED CUTS ARE LOST':'';if(lose)ask('SAVE',[lose],go,null,0);else go()}
 function press(k,n=1,t=s.now){s.now=t;
+ let big=/^jump/.test(k);if(big){k=k.replace('jump','turn');if(s.prompt||s.lib||s.list||s.menu!=null||s.fn&&k==='turn2'){big=false;n*=10}}
  if(k==='editUp'){if(s.fn){s.fn=false;if(!s.used&&t-s.fnT<.4)editMenu()}return}
  if(s.fn){s.used=true;if(k==='turn2')k='zoom'}   // EDIT is the FUNC key: held with VALUE it zooms, a tap opens the menu
  if(s.pop&&s.pop.hold){if(k==='editDown'){s.fn=s.used=true;s.fnT=t}if(!/turn|zoom/.test(k))unpop();return}   // numbers to copy: a knob does not close them, a key does only that
@@ -847,7 +882,8 @@ function press(k,n=1,t=s.now){s.now=t;
  if(k==='editDown'){s.fn=true;s.used=false;s.fnT=t;return}
  if(s.page==='RECORD'&&s.rec){if(s.rec.on?k==='yes'||k==='back':k==='back')stop();return}   // a take is never thrown away by one key
  const L=left();
- if(k==='turn')L[Math.min(s.sel,L.length-1)].t(n);else if(k==='turn2')right().t(n);
+ if(big)for(let i=0;i<Math.min(Math.abs(n),64);i++){const L=left();jump(k==='turn2'?right():L[Math.min(s.sel,L.length-1)],Math.sign(n),k==='turn2')}
+ else if(k==='turn')L[Math.min(s.sel,L.length-1)].t(n);else if(k==='turn2')right().t(n);
  else if(k==='click'){if(s.fn);else if(P().push)P().push();else s.sel=(s.sel+1)%L.length}
  else if(k==='click2'){if(s.fn&&!P().flat);else if(P().step)P().step()[2]();else s.r=(s.r+1)%rights().length}
  else if(k==='zoom'){if(!P().flat)zoomBy(n)}
@@ -861,11 +897,11 @@ const from=()=>{if(s.page==='SLICE')return P().on()[0];if(s.page!=='LOOP'||!s.se
 const put2=()=>{while(v.chain.length&&!v.chain.at(-1))v.chain.pop();s.slot=Math.min(s.slot,v.chain.length)};
 const size=()=>s.page==='CHAIN'?slots()*cell():Math.max(tuneLen(),outLen(),reach());
 /* one key: anything that would make the sound longer than the box takes is undone at once */
-function key(k,n,t){const v0=JSON.stringify(v),p0=s.play,f0=smp,n0=P().flat?0:size(),all=full();press(k,n,t);if(!host)return;
- if(smp===f0&&full()!==all){let w=[v.a,v.b,v.le],end=all;const f=full(),k=s.keep;if(k&&''+k.now===''+w){w=k.w;end=k.end}   // shorter and longer again: STRT and END come back
-  const to=x=>x===end?f:Math.min(x,f);v.b=to(w[1]);v.le=to(w[2]);v.a=w[0]<=v.b-2*least()?w[0]:0;s.keep={w,end,now:[v.a,v.b,v.le]}}
+function key(k,n,t){const keep=s.keep,v0=JSON.stringify(v),p0=s.play,f0=smp,n0=P().flat?0:size(),all=full();press(k,n,t);if(!host)return;
+const fit=()=>{if(smp===f0&&full()!==all){let w=[v.a,v.b,v.le],end=all;const f=full(),k=s.keep;if(k&&''+k.now===''+w){w=k.w;end=k.end}   // shorter and longer again: STRT and END come back
+  const to=x=>x===end?f:Math.min(x,f);v.b=to(w[1]);v.le=to(w[2]);v.a=w[0]<=v.b-2*least()?w[0]:0;s.keep={w,end,now:[v.a,v.b,v.le]}}};fit();
  const long=()=>smp===f0&&!P().flat&&size()>Math.max(MAXLEN,LEN,n0)&&JSON.stringify(v)!==v0;
- if(long()){v=JSON.parse(v0);if(/^turn/.test(k))for(let i=1,v1=v0;i<Math.abs(n);i++){press(k,Math.sign(n),t);if(long()){v=JSON.parse(v1);break}v1=JSON.stringify(v)}say('TOO LONG')}   // a pushed turn goes as far as it can, not nowhere
+ if(long()){v=JSON.parse(v0);if(/^(turn|jump)/.test(k))for(let lo=0,hi=Math.abs(n)*(/^jump/.test(k)?12:1),v1=v0;hi-lo>1;v=JSON.parse(v1)){const m=(lo+hi)>>1;v=JSON.parse(v0);press(k.replace('jump','turn'),Math.sign(n)*m,t);if(long())hi=m;else{lo=m;v1=JSON.stringify(v)}}s.keep=keep;fit();say('TOO LONG')}   // a pushed turn goes as far as it can, not nowhere
  if(!P().flat)s.zoom=Math.min(s.zoom,maxZoom());if(s.play&&s.play!==p0&&s.page!=='GENERATE'&&!host.recOk()){s.play=null;say('NO DT AUDIO')}if(s.play&&s.play!==p0)host.played(s.play.what,s.page)}
 function editMenu(){if(s.page==='GENERATE')library(patches(),host.find(v.from,v.made),f=>{v.from=f.n;v.gen=0});else if(!s.rec)s.menu=s.page==='RECORD'?v.src:Math.max(0,menuOf().indexOf(s.page))}
 /* recording: the meter, the threshold, the end of the length */
@@ -883,7 +919,7 @@ function renKey(u,k,n){const r=u.ren;if(u.pop){u.pop=null;if(k==='back')return}
  if(k==='editDown'){if(!r.func){r.func=true;r.moved=false;r.key=Math.max(0,KEYS.indexOf((r.s[r.cur]||' ').toUpperCase()))%(KEYS.length-1)}return}
  if(k==='editUp'){if(r.func){r.func=false;if(r.moved){setChar(r,KEYS[r.key]);r.cur=Math.min(r.cur+1,r.s.length)}}return}
  if(k==='turn'){if(r.func){r.key=((r.key+n)%(KEYS.length-1)+KEYS.length-1)%(KEYS.length-1);r.moved=true}else{const ch=r.s[r.cur]||' ';let i=KEYS.indexOf(ch.toUpperCase());if(i<0)i=KEYS.length-1;const c=KEYS[((i+n)%KEYS.length+KEYS.length)%KEYS.length];setChar(r,c)}return}
- if(k==='turn2'){r.cur=clamp(r.cur+Math.sign(n),0,Math.min(r.s.length,r.max-1));return}
+ if(k==='turn2'){r.cur=clamp(r.cur+n,0,Math.min(r.s.length,r.max-1));return}
  if(k==='click'){if(!r.func)r.cur=r.cur>=Math.min(r.s.length,r.max)-1?0:r.cur+1;return}
  if(k==='back'){if(r.func){if(r.cur<r.s.length)r.s=r.s.slice(0,r.cur)+r.s.slice(r.cur+1);else if(r.s.length){r.s=r.s.slice(0,-1);r.cur=r.s.length}r.moved=false}else{u.ren=null;log('Rename cancelled')}return}
  if(k==='yes'){if(r.func){if(r.s.length<r.max){r.s=r.s.slice(0,r.cur)+' '+r.s.slice(r.cur);r.cur++}r.moved=false;return}
@@ -930,8 +966,9 @@ const asked=()=>{const c=HOME.cur;return c&&(c.prompt||c.ren||c.edt&&ED.asking()
 /* the Digitakt's screen saver (manual p. 18): dim after 5 minutes, off after 60, any key or knob wakes it; from off, that key does nothing else */
 let TOUCHED=0;const idle=()=>now()-TOUCHED,DIM=300,DARK=3600;
 function key(k,n){const dark=idle()>DARK;TOUCHED=now();if(dark&&k!=='editUp')return;if((k==='yes'||k==='click')&&ASK&&asked()===ASK&&now()-ASKT<.25)return;doKey(k,n);const q=asked();if(q!==ASK){ASK=q;ASKT=now()}}
-function doKey(k,n){const c=HOME.cur;if(k==='backHold'&&c&&(c.ren||c.edt||c.prompt||c.menu))k='back';   // a slow press is still a press
- if(c&&c.pop&&c.pop.hold){if(!/turn/.test(k))c.pop=null;return}
+function doKey(k,n){const c=HOME.cur;if(/^jump/.test(k)&&!(c&&c.edt&&!c.ren)){k=k.replace('jump','turn');n*=10}   // pushed while turned: the edit pages know what fits, a list goes 10 rows
+ if(k==='backHold'&&c&&(c.ren||c.edt||c.prompt||c.menu))k='back';   // a slow press is still a press
+ if(c&&c.pop&&c.pop.hold){if(!/turn|jump/.test(k))c.pop=null;return}
  if(k==='yes'&&c&&c.prompt)c.prompt[2]=1;   // the YES key is always yes, BACK always no; a push of DATA takes the marked one
  if(k==='editUp'&&c&&c.edt&&c.ren)ED.letGo();
  if(c&&c.ren&&!c.prog){if(k==='edit'||k==='editHold'||k==='play'||k==='playHold'||k==='click2')return;renKey(c,k,n);return}
@@ -946,13 +983,16 @@ function homeRender(t){if(HOME.pop&&t-HOME._popT>popTime(HOME.pop))HOME.pop=null
  topMenu('TONBANK','house',items,HOME.sel,{pop:HOME.pop})}
 function bootFrame(t){const moving=[];for(const [x,y,st,sp,dr,life] of DUST){const k=t-st;if(k<=0)px(x,y,1);else if(k<life)moving.push([x+sp*k*k,y+dr*k])}
  if(t<.87)text(W-3-tw(CFG.version),H-9,CFG.version);return moving}
+const SHOWN={buf:new Uint8Array(W*H),lum:-1};
 function frameDraw(){const t=now();if(HOME.cur&&HOME.cur.edt)ED.tick(t);buf.fill(0);let moving=[];
  if(HOME.booting)moving=bootFrame(t-HOME.t0);
  else if(HOME.cur)HOME.cur.render(t);else homeRender(t);
- const lum=242*(idle()>DARK?0:idle()>DIM?Math.min(.05,CFG.bright/100):CFG.bright/100)**.45,d=img.data;for(let y=0;y<240;y++){const r=(y/3|0)*W;for(let x=0;x<320;x++){const v=buf[r+(x/3|0)]?lum:0,o=(y*320+x)*4;d[o]=d[o+1]=d[o+2]=v;d[o+3]=255}}
+ const lum=242*(idle()>DARK?0:idle()>DIM?Math.min(.05,CFG.bright/100):CFG.bright/100)**.45,d=img.data;if(!moving.length&&lum===SHOWN.lum&&buf.every((v,i)=>v===SHOWN.buf[i]))return;SHOWN.lum=moving.length?-1:lum;SHOWN.buf.set(buf);   // the same picture again: nothing to do
+ for(let y=0;y<240;y++){const r=(y/3|0)*W;for(let x=0;x<320;x++){const v=buf[r+(x/3|0)]?lum:0,o=(y*320+x)*4;d[o]=d[o+1]=d[o+2]=v;d[o+3]=255}}
  for(const [x,y] of moving){const X=Math.round(x*3),Y=Math.round(y*3);for(let j=0;j<3;j++)for(let i=0;i<3;i++){const xx=X+i,yy=Y+j;if(xx>=0&&xx<320&&yy>=0&&yy<240){const o=(yy*320+xx)*4;d[o]=d[o+1]=d[o+2]=lum}}}
  ctx.putImageData(img,0,0)}
 setInterval(frameDraw,40);
+document.addEventListener('visibilitychange',()=>SHOWN.lum=-1);   // a phone may drop the picture of a page in the background
 
 
 /* ---------- scenarios ---------- */
@@ -986,11 +1026,11 @@ document.querySelectorAll('.key').forEach(b=>{let t=null,held=false,down=false,f
  if(k==='edit')b.addEventListener('wheel',e=>{if(!func)return;e.preventDefault();key(HOME.cur&&HOME.cur.ren?'turn':'turn2',e.deltaY>0?1:-1)},{passive:false});
  b.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();e.stopPropagation();if(!e.repeat)press()}});b.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();e.stopPropagation();release(false)}});b.addEventListener('blur',()=>release(true))});
 const SIDE=matchMedia('(orientation:portrait) and (max-width:600px)'),downOf=e=>SIDE.matches?-e.clientX:e.clientY;
-/* The mounted knobs (Adafruit 5880): 20 clicks a turn, a click is one step and nothing in between; turned while pushed: 10 steps a click.
+/* The mounted knobs (Adafruit 5880): 20 clicks a turn, a click is one step and nothing in between; turned while pushed: 'jump', 10 rows in a list and what fits on an edit page.
    FAST TURNS: more than 16 clicks a second count four times, a slow turn stays one by one */
 const SPIN={};
-function spin(k,n){const t=now(),d=Math.sign(n),q=SPIN[k];SPIN[k]={t,d};key(k,CFG.fast&&q&&q.d===d&&t-q.t<.06&&Math.abs(n)===1?n*4:n)}
-function knob(el,k,push){let ang=0,y0=null,acc=0,moved=false,held=false,hold=0,wheel=0;const show=(lean=0)=>el.style.transform=`rotate(${ang+lean}deg)${held?' scale(.95)':''}`,click=(n,ten)=>{ang+=n*18;show();spin(k,n*(ten?10:1))};
+function spin(k,n,ten){if(ten)return key(k.replace('turn','jump'),n);const t=now(),d=Math.sign(n),q=SPIN[k];SPIN[k]={t,d};key(k,CFG.fast&&q&&q.d===d&&t-q.t<.06&&Math.abs(n)===1?n*4:n)}
+function knob(el,k,push){let ang=0,y0=null,acc=0,moved=false,held=false,hold=0,wheel=0;const show=(lean=0)=>el.style.transform=`rotate(${ang+lean}deg)${held?' scale(.95)':''}`,click=(n,ten)=>{ang+=n*18;show();spin(k,n,ten)};
  el.addEventListener('wheel',e=>{e.preventDefault();const d=e.deltaMode?50*Math.sign(e.deltaY||e.deltaX):e.deltaY||e.deltaX;if(d*wheel<0)wheel=0;wheel+=d;if(Math.abs(wheel)>=50){click(Math.sign(wheel),e.shiftKey);wheel=0}},{passive:false});
  el.addEventListener('pointerdown',e=>{el.setPointerCapture(e.pointerId);y0=downOf(e);acc=0;moved=false;hold=setTimeout(()=>{if(!moved){held=true;show()}},300)});   // held still first: the knob stays pushed in
  el.addEventListener('pointermove',e=>{if(y0==null)return;acc+=downOf(e)-y0;y0=downOf(e);while(Math.abs(acc)>=12){const n=Math.sign(acc);acc-=n*12;moved=true;click(n,held||e.shiftKey)}show(acc/2)});
@@ -1002,8 +1042,8 @@ knob(document.getElementById('k2'),'turn2','click2');
 addEventListener('blur',()=>{if(kbT.e==='ren'){delete kbT.e;funcOff()}});
 const KB={escape:'back',backspace:'back',y:'yes',e:'edit',p:'play'},kbT={};
 addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(e.target.closest&&e.target.closest('select,input,textarea')&&e.key!=='Escape')return;const k=e.key.toLowerCase();
- if(k==='arrowdown'||k==='arrowup'){e.preventDefault();spin('turn',(k==='arrowdown'?1:-1)*(e.shiftKey?10:1));return}
- if(k==='arrowright'||k==='arrowleft'){e.preventDefault();spin('turn2',(k==='arrowright'?1:-1)*(e.shiftKey?10:1));return}
+ if(k==='arrowdown'||k==='arrowup'){e.preventDefault();spin('turn',k==='arrowdown'?1:-1,e.shiftKey);return}
+ if(k==='arrowright'||k==='arrowleft'){e.preventDefault();spin('turn2',k==='arrowright'?1:-1,e.shiftKey);return}
  if(k==='enter'&&!(e.target.closest&&e.target.closest('button'))){e.preventDefault();key('click');return}
  const a=KB[k];if(!a)return;e.preventDefault();if(e.repeat)return;
  if(a==='edit'&&funcKey()){key('editDown');kbT.e='ren';return}

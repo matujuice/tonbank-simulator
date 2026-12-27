@@ -645,15 +645,16 @@ const tuneLen=()=>Math.max(8,Math.round((v.b-v.a)*tuneR())),outLen=()=>Math.max(
 function redo(src,n,n0=n){const a=BLANK(Math.round(n0)),k=src.length/n;for(let i=0;i<n;i++){const p=i*k,j=p|0,y=src[Math.min(src.length-1,j)];a[i]=y+((src[j+1]??y)-y)*(p-j)}return a}
 function out(){const k=JSON.stringify([v.lay,v.a,v.b,outLen()]);if(memo.ok!==k){memo.o=redo(mix().subarray(v.a,v.b),outLen());memo.ok=k}return memo.o}
 /* the real thing, for PLAY and for the file (the picture is drawn from the quicker out()): the Tonbank uses the same four ways in edit_dsp.py */
-/* in place, n = 2^k complex numbers */
-function fft(a,b){const n=a.length;for(let i=1,j=0;i<n;i++){let q=n>>1;for(;j&q;q>>=1)j^=q;j^=q;if(i<j){[a[i],a[j]]=[a[j],a[i]];[b[i],b[j]]=[b[j],b[i]]}}
- for(let l=2;l<=n;l*=2){const h=l/2,f=-2*Math.PI/l;for(let k=0;k<h;k++){const c=Math.cos(f*k),s=Math.sin(f*k);for(let i=k;i<n;i+=l){const j=i+h,x=a[j]*c-b[j]*s,y=a[j]*s+b[j]*c;a[j]=a[i]-x;b[j]=b[i]-y;a[i]+=x;b[i]+=y}}}}
+/* in place, 1024 complex numbers */
+const COS=Float64Array.from({length:512},(_,i)=>Math.cos(2*Math.PI*i/1024)),SIN=Float64Array.from({length:512},(_,i)=>-Math.sin(2*Math.PI*i/1024));
+function fft(a,b){const n=1024;for(let i=1,j=0;i<n;i++){let q=n>>1;for(;j&q;q>>=1)j^=q;j^=q;if(i<j){let u=a[i];a[i]=a[j];a[j]=u;u=b[i];b[i]=b[j];b[j]=u}}
+ for(let l=2;l<=n;l*=2){const h=l/2,d=n/l;for(let k=0;k<h;k++){const c=COS[k*d],s=SIN[k*d];for(let i=k;i<n;i+=l){const j=i+h,x=a[j]*c-b[j]*s,y=a[j]*s+b[j]*c;a[j]=a[i]-x;b[j]=b[i]-y;a[i]+=x;b[i]+=y}}}}
 const W1=Float64Array.from({length:1024},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/1024));
 function spread(x,n){   // TONAL: a phase vocoder, neighbouring bins keep together; the start comes out as it is: that is the attack
  const z=1024,m=x.length,h=z/4,get=i=>x[i<m?i:2*m-1-i]||0,head=Math.min(z/2,m,n),o=new Float64Array(n+3*z),spec=p=>{const a=new Float64Array(z),b=new Float64Array(z);for(let i=0;i<z;i++)a[i]=get(p+i)*W1[i];fft(a,b);return[a,b]};let la,lb;
  for(let at=-h;at<n+z/2;at+=h){const p=Math.round(Math.min(at<head?at:head+(at-head)*(m-head)/Math.max(1,n-head),m))-z/2,[a,b]=spec(p);
   if(la){const[c,d]=spec(p-h),A=new Float64Array(z),B=new Float64Array(z);
-   for(let k=0;k<=z/2;k++){const f=u=>u[k]-(k?u[k-1]:0)-(k<z/2?u[k+1]:0),g=f(la),q=f(lb),e=f(c),t=f(d),r=g*e+q*t,s=q*e-g*t,Y=r*a[k]-s*b[k],Z=r*b[k]+s*a[k],M=Math.hypot(Y,Z),R=Math.hypot(a[k],b[k]);
+   for(let k=0;k<=z/2;k++){const f=u=>u[k]-(k?u[k-1]:0)-(k<z/2?u[k+1]:0),g=f(la),q=f(lb),e=f(c),t=f(d),r=g*e+q*t,s=q*e-g*t,Y=r*a[k]-s*b[k],Z=r*b[k]+s*a[k],M=Math.sqrt(Y*Y+Z*Z),R=Math.sqrt(a[k]*a[k]+b[k]*b[k]);
     if(M>1e-12){A[k]=Y/M*R;B[k]=Z/M*R}else{A[k]=a[k];B[k]=b[k]}}
    B[0]=B[z/2]=0;for(let k=1;k<z/2;k++){A[z-k]=A[k];B[z-k]=-B[k]}la=A;lb=B}else{la=a;lb=b}
   const u=la.slice(),w=lb.map(q=>-q);fft(u,w);for(let i=0;i<z;i++)o[at+h+i]+=u[i]/z*W1[i]}

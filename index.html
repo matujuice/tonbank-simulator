@@ -713,7 +713,7 @@ const PAGES={
   R:()=>v.st?{l:'SLICE',s:''+cuts().length,t:n=>sl().n=clamp(Math.min(sl().n,hitsIn().length+1)+n,1,hitsIn().length+1)}:{l:'GRID',s:''+sl().n,t:n=>sl().n=clamp(sl().n+n,2,64)},
   R2:()=>MODE(SLICES[v.st]),rpush:()=>{v.st^=1;s.sel=0},data:out,
   on:()=>{const c=cuts(),i=Math.min(s.sel,c.length-1);return[c[i][0],c[i+1]?.[0]??outLen()]},lines:()=>cuts().map(c=>c[0])},
- LAYER:{L:()=>[{l:'LAYER',s:(s.lay+1)+'/4',at:lay().pos,t:n=>s.lay=clamp(s.lay+n,0,3)}],L2:()=>({l:'SAMP',s:file(lay().f)}),push:()=>lay().f===-1?pickLay(s.lay):layers(),
+ LAYER:{L:()=>[{l:'SMP'+(s.lay+1),s:file(lay().f),at:lay().pos,t:n=>s.lay=clamp(s.lay+n,0,3)}],L2:()=>PUSH('LOAD'),push:()=>lay().f===-1?pickLay(s.lay):layers(),
   Rs:()=>lay().f===-1?['POS','LEV','TUNE'].map(l=>({l,s:'-',t:()=>{}})):[{l:'POS',s:sec(lay().pos),at:lay().pos,t:n=>lay().pos=clamp(lay().pos+n*step(),0,Math.max(0,LEN-80))},{l:'LEV',s:lay().vol.toFixed(1),t:n=>lay().vol=clamp(lay().vol+n*.5,-40,12)},{l:'TUNE',s:sgn(lay().tune),t:n=>lay().tune=clamp(lay().tune+n,-24,24)}],
   data:mix,on:()=>lay().f===-1?[0,0]:[lay().pos,lay().pos+layLen(lay())],lines:()=>v.lay.filter(l=>l.f!==-1).map(l=>l.pos)},
  TUNE:{L:()=>[{l:s.fn?'OCT':FOUND?'NOTE':'TUNE',s:FOUND?note(Math.floor(heard()/100+.499)):sgn(v.note-45),at:outLen(),t:n=>{if(FOUND&&v.cent===FOUND[1])v.cent=0;const m=FOUND?FOUND[0]:45;num('note',Math.max(0,m-36),Math.min(127,m+36))(n*(s.fn?12:1));if(FOUND&&v.note===m&&!v.cent)v.cent=FOUND[1]}}],L2:()=>({l:'FOUND',s:FOUND?note(FOUND[0])+(FOUND[1]?sgn(FOUND[1]):''):'NONE'}),R:()=>({l:'FINE',at:outLen(),s:sgn(FOUND&&v.how===2&&v.fit?Math.round(heard()-100*Math.floor(heard()/100+.499)):v.cent,'c'),t:num('cent',-50,50)}),R2:()=>({l:'ALGO',s:v.tape?'PTCH':'TONAL'}),rpush:()=>v.tape^=1,
@@ -776,7 +776,7 @@ function wave(t){const d=data(),[a,L]=view(d.length),on=P().on(),ln=P().lines?.(
   for(const[f,e,up]of P().fades?.()||[])if(p>=f&&p<e){const k=(p-f)/(e-f),top=Y1-Math.round((Y1-WY)*(up?k:1-k));for(let y=WY;y<=Y1;y++)px(x,y,(y>=top)!==(y>=yh&&y<=yl)?1:0)}   // the volume of the fade: white is loud, black is silent
   if(ln.some(c=>c>=p&&c<q))for(let y=WY+1;y<Y1;y++)px(x,y,y&1)}
  if(s.vz>1.01){for(let x=X0+1;x<W-1;x+=3)px(x,WY-2,1);const x=X0+1+Math.round(a*WW/d.length),w=Math.max(3,Math.round(WW*L/d.length));rect(Math.min(x,W-1-w),WY-2,Math.min(x+w-1,W-2),WY-2,1)}   // zoomed: the part you see
- if(s.page==='LAYER'&&lay().f===-1||s.page==='CHAIN'&&!v.chain[s.slot]){const l='PUSH DATA: ADD',w=tw(l)>>1,m=X0+((W-X0)>>1);rect(m-w-3,MID-4,m+w+3,MID+4,0);mid1(l,MID-2)}
+ if(s.page==='LAYER'&&lay().f===-1||s.page==='CHAIN'&&!v.chain[s.slot]){const l='PUSH DATA: LOAD',w=tw(l)>>1,m=X0+((W-X0)>>1);rect(m-w-3,MID-4,m+w+3,MID+4,0);mid1(l,MID-2)}
  if(s.page==='LOOP'&&v.unit){const o=pts()[0],w=stp()*WW/L;for(let k=0;o+k*stp()<d.length;k++){const b=k%4===0;if(!b&&w<4||w<1)continue;const x=at(o+k*stp());if(x>X0&&x<W-1)for(let y=Y1-(b?4:2);y<Y1;y++)px(x,y,buf[y*W+x]?0:1)}}   // the steps, beats taller
  if(s.play){const p=head(t);if(p!=null&&p>=a&&p<a+L){const x=at(p);for(let y=WY+1;y<Y1;y++)px(x,y,buf[y*W+x]?0:1)}}}
 function recorder(t){tall('RECORDER',X0+1,0,1,1);const q=RLEN[v.rlen]*15/DT.bpm;text(X0+1,14,v.rlen===RLEN.length-1?'TIME: MAX':(q<60?q.toFixed(1)+'s':Math.floor(q/60)+':'+p2(q%60))+' AT '+DT.bpm);const m0=X0+54,m1=W-1,w=m1-m0-3;text(m0,1,'SRC: '+['L+R','L','R'][v.src]);rbox(m0,8,m1,17,null,1);
@@ -796,7 +796,7 @@ let ringing=null;const ring=()=>{if(s.play===ringing)return;ringing=s.play;ringi
 function draw(t){ring();if(s.pop&&!s.pop.hold&&t-s.popT>popTime(s.pop)){s.now=t;unpop()}if(s.play&&head(t)==null)s.play=null;ease();
  if(s.lib)libDraw();
  else{if(s.page==='RECORD')recorder(t);
-  else{for(const c of cols()){const x=X0+c.x-(c.x<48&&s.page==='TUNE'?1:0),a=x-(tw(c.l)>>1);text(a,4,c.l);if(c.l==='SAMP'&&tw(c.s)>24){const o=roll('samp',c.s,24);text(x-12-o,12,o?c.s+GAP+c.s:c.s,1,F,x-12,x+11);continue}const q=c.s,b=x-(tw(q)>>1);if(c.lit)rect(b-2,11,b+tw(q)+1,17,1);text(b,12,q,c.lit?0:1)}
+  else{for(const c of cols()){const x=X0+c.x-(c.x<48&&s.page==='TUNE'?1:0),a=x-(tw(c.l)>>1);text(a,4,c.l);if(/^SA?MP/.test(c.l)&&tw(c.s)>22){const o=roll('samp',c.s,22);text(x-11-o,12,o?c.s+GAP+c.s:c.s,1,F,x-11,x+10);continue}const q=c.s,b=x-(tw(q)>>1);if(c.lit)rect(b-2,11,b+tw(q)+1,17,1);text(b,12,q,c.lit?0:1)}
    for(let y=4;y<17;y+=2)px(X0+48,y,1);
    if(s.page==='GENERATE'){const m=v.made[v.t];if(m){const w=tall(m.n,0,0,1,1,0);tall(m.n,X0+((W-X0-w)>>1),27,1,1);mid1(m.slot!=null&&SH.slots?.[m.slot]?.sum===m.sum?'SAVED IN '+p3(m.slot):fit(m.by,94),43)}else mid1('NOTHING MADE YET',36);if(!v.gen)mid1('MAKE FROM: '+fit(glyphs(v.from),50),54)}
    else wave(t);

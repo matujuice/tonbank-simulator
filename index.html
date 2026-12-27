@@ -714,7 +714,7 @@ const PAGES={
   step:()=>[SLICES[v.st],0,()=>{v.st^=1;s.sel=0}],data:out,
   on:()=>{const c=cuts(),i=Math.min(s.sel,c.length-1);return[c[i][0],c[i+1]?.[0]??outLen()]},lines:()=>cuts().map(c=>c[0])},
  LAYER:{L:()=>[{l:'SMP'+(s.lay+1),s:file(lay().f),at:lay().pos,t:n=>s.lay=clamp(s.lay+n,0,3)}],L2:()=>PUSH('LOAD'),push:()=>layers(),
-  Rs:()=>lay().f===-1?['POS','LEV','TUNE'].map(l=>({l,s:'-',t:()=>{}})):[{l:'POS',s:sec(lay().pos),at:lay().pos,t:n=>lay().pos=clamp(lay().pos+n*step(),0,Math.max(0,LEN-80))},{l:'LEV',s:lay().vol.toFixed(1),t:n=>lay().vol=clamp(lay().vol+n*.5,-40,12)},{l:'TUNE',s:sgn(lay().tune),t:n=>lay().tune=clamp(lay().tune+n,-24,24)}],
+  Rs:()=>lay().f===-1?['STRT','LEV','TUNE'].map(l=>({l,s:'-',t:()=>{}})):[{l:'STRT',s:sec(lay().pos),at:lay().pos,t:n=>lay().pos=clamp(lay().pos+n*step(),0,Math.max(0,LEN-80))},{l:'LEV',s:lay().vol.toFixed(1),t:n=>lay().vol=clamp(lay().vol+n*.5,-40,12)},{l:'TUNE',s:sgn(lay().tune),t:n=>lay().tune=clamp(lay().tune+n,-24,24)}],
   data:mix,on:()=>lay().f===-1?[0,0]:[lay().pos,lay().pos+layLen(lay())],lines:()=>v.lay.filter(l=>l.f!==-1).map(l=>l.pos)},
  TUNE:{L:()=>[{l:s.fn?'OCT':FOUND?'NOTE':'TUNE',s:FOUND?note(Math.floor(heard()/100+.499)):sgn(v.note-45),at:outLen(),t:n=>{if(FOUND&&v.cent===FOUND[1])v.cent=0;const m=FOUND?FOUND[0]:45;num('note',Math.max(0,m-36),Math.min(127,m+36))(n*(s.fn?12:1));if(FOUND&&v.note===m&&!v.cent)v.cent=FOUND[1]}}],L2:()=>({l:'FOUND',s:FOUND?note(FOUND[0])+(FOUND[1]?sgn(FOUND[1]):''):'NONE'}),R:()=>({l:'FINE',at:outLen(),s:sgn(FOUND&&v.how===2&&v.fit?Math.round(heard()-100*Math.floor(heard()/100+.499)):v.cent,'c'),t:num('cent',-50,50)}),step:()=>[v.tape?'PTCH':'TONAL',0,()=>v.tape^=1],
   data:()=>redo(mix().subarray(v.a,v.b),outLen(),outLen()+(v.b-v.a)*strR()/2),on:()=>[0,outLen()]},
@@ -762,7 +762,9 @@ function tall(str,x,y,on=1,bold=0,put=1){const x0=x;for(const c of str){if(c==='
 N['.']=['.','.','.','.','#','.'];
 const mid1=(t,y,cx=X0+((W-X0)>>1),on=1)=>text(cx-(tw(t)>>1),y,t,on);
 /* top row: what a knob turns now, then what a push goes to or does; left knob in the left half, right knob in the right half */
-function cols(){const L=left(),R=right(),rs=rights(),l2=P().L2?.()||(L.length>1?PUSH(L[Math.min(s.sel,L.length-1)].l):null),r2=s.fn&&!P().flat?null:(P().step?PUSH(...P().step()):rs.length>1&&!s.fn?PUSH(R.l):null),l1=L[Math.min(s.sel,L.length-1)],r1=s.fn&&!P().flat?{l:'ZOOM',s:''}:R;
+/* a knob with several settings: the title says what turning changes, PUSH which setting it is on */
+const TITLE=c=>({...c,l:{XFADE:'TIME',PLAY:'MODE',SYNC:'MODE',BPM:'TEMPO',LEV:'VOL',TUNE:'PITCH'}[c.l]||'POS'});
+function cols(){const L=left(),R=right(),rs=rights(),l2=P().L2?.()||(L.length>1?PUSH(L[Math.min(s.sel,L.length-1)].l):null),r2=s.fn&&!P().flat?null:(P().step?PUSH(...P().step()):rs.length>1&&!s.fn?PUSH(R.l):null),l1=L.length>1?TITLE(L[Math.min(s.sel,L.length-1)]):L[0],r1=s.fn&&!P().flat?{l:'ZOOM',s:''}:rs.length>1?TITLE(R):R;
  return[...(l2?[{...l1,x:11},{...l2,x:36}]:[{...l1,x:24}]),...(r2?[{...r1,x:61},{...r2,x:86}]:[{...r1,x:73}])]}
 const PATCH=()=>v.made[v.t]?.n||'',KEYW=()=>s.rec?[s.rec.on?'':'ABORT',s.rec.on?'STOP':'','','']:s.page==='RECORD'?['CLOSE','ARM','SRC','RECORD']:s.page==='GENERATE'?['CLOSE','SAVE','FROM','PREVIEW']:['CLOSE','SAVE','MENU','PREVIEW'];
 /* where the preview is, in real time. Loop forward: S to E, then L to E; reverse: E back to L, over and over; four times round */

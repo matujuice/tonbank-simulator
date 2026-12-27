@@ -657,7 +657,7 @@ const step=()=>Math.max(1,Math.floor(data().length/s.zoom/WW));
 function move(a,p,n,lo,hi){p=Math.round(p);let q=clamp(p+n*Math.max(1,Math.min(step(),Math.floor(a.length/WW))),lo,hi);if(v.snap&&s.page==='TRIM'&&q>lo&&q<hi)q=clamp(cross(a,q,p,n),lo,hi);return q}
 const num=(k,lo,hi,st=1)=>n=>v[k]=clamp(+(v[k]+n*st).toFixed(2),lo,hi);
 const trimmer=(o,a,m)=>[{l:'STRT',s:sec(o.a),at:o.a,t:n=>o.a=move(a,o.a,n,0,o.b-m)},{l:'END',s:sec(o.b),at:o.b,t:n=>o.b=move(a,o.b,n,o.a+m,a.length)}];
-const SNAP=()=>({l:'SNAP',s:v.snap?'ON':'OFF',t:n=>n>0!==!!v.snap&&snap()}),snap=()=>{v.snap^=1;if(v.snap){const m=mix(),a=v.a&&cross(m,v.a),b=v.b<m.length?cross(m,v.b):v.b;if(b-a>=2*least()){v.a=a;v.b=b}}},PUSH=s=>({l:'PUSH',s});   // PUSH = what a push does; without it the second column is the setting a push goes to, with its value now
+const SNAP=()=>({l:'SNAP',s:v.snap?'ON':'OFF',t:n=>n>0!==!!v.snap&&snap()}),snap=()=>{v.snap^=1;if(v.snap){const m=mix(),a=v.a&&cross(m,v.a),b=v.b<m.length?cross(m,v.b):v.b;if(b-a>=2*least()){v.a=a;v.b=b}}},PUSH=s=>({l:'PUSH',s});   // what a push does, or the setting it goes to
 /* every kind of slicing keeps its own amount and its own moved cuts, so going back finds it as it was */
 const sl=()=>v.sl[v.st],hitsIn=()=>hits().slice(1).filter(h=>h>v.a+40&&h<v.b-40);
 function cuts(){const{n,mv}=sl(),N=outLen(),b=v.st?[['0',0],...hitsIn().slice(0,n-1).map(h=>['h'+h,at(h)])]:[...Array(n)].map((_,i)=>[n+':'+i,i*N/n]);
@@ -762,7 +762,7 @@ function tall(str,x,y,on=1,bold=0,put=1){const x0=x;for(const c of str){if(c==='
 N['.']=['.','.','.','.','#','.'];
 const mid1=(t,y,cx=X0+((W-X0)>>1),on=1)=>text(cx-(tw(t)>>1),y,t,on);
 /* top row: what a knob turns now, then what a push goes to or does; left knob in the left half, right knob in the right half */
-function cols(){const L=left(),R=right(),rs=rights(),l2=P().L2?.()||(L.length>1?L[(s.sel+1)%L.length]:null),r2=s.fn&&!P().flat?null:(rs.length>1&&!s.fn?rs[(s.r+1)%rs.length]:null),l1=L[Math.min(s.sel,L.length-1)],r1=s.fn&&!P().flat?{l:'ZOOM',s:''}:R;
+function cols(){const L=left(),R=right(),rs=rights(),l2=P().L2?.()||(L.length>1?PUSH(L[(s.sel+1)%L.length].l):null),r2=s.fn&&!P().flat?null:(rs.length>1&&!s.fn?PUSH(rs[(s.r+1)%rs.length].l):null),l1=L[Math.min(s.sel,L.length-1)],r1=s.fn&&!P().flat?{l:'ZOOM',s:''}:R;
  return[...(l2?[{...l1,x:11},{...l2,x:36}]:[{...l1,x:24}]),...(r2?[{...r1,x:61},{...r2,x:86}]:[{...r1,x:73}])]}
 const PATCH=()=>v.made[v.t]?.n||'',KEYW=()=>s.rec?[s.rec.on?'':'ABORT',s.rec.on?'STOP':'','','']:s.page==='RECORD'?['CLOSE','ARM','SRC','RECORD']:s.page==='GENERATE'?['CLOSE','SAVE','FROM','PREVIEW']:['CLOSE','SAVE','MENU','PREVIEW'];
 /* where the preview is, in real time. Loop forward: S to E, then L to E; reverse: E back to L, over and over; four times round */
